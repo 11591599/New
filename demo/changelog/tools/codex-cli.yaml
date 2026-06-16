@@ -1,0 +1,8 @@
+# changelog/tools/codex-cli.yaml — Codex CLI release timeline.
+#
+# Template placeholder: empty version list. Populate or delete as your
+# book's scope requires.
+
+tool: codex-cli
+
+versions: []

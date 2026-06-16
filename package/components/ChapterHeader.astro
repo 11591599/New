@@ -1,0 +1,162 @@
+---
+/**
+ * ChapterHeader — renders the metadata block at the top of every chapter.
+ *
+ * Schema-agnostic: the package supports two profile schemas (academic and
+ * tools), so this component renders only the fields that are present on
+ * the chapter data. Tools-profile metadata (volatility, last_verified,
+ * tools_compared) appears when defined; academic-profile metadata (week,
+ * part, status, companion artifacts) appears in its place.
+ *
+ * v3.1.0 — academic flavor: Roman-numeral part labels, StatusBadge
+ * component, and an optional companion-artifacts block.
+ *
+ * v3.2.0 — companions refactored from sibling <aside> to inline <span>
+ * elements inside the existing .chapter-meta flex row. v3.1.0 shipped
+ * <aside class="chapter-companions"> with no CSS; UA-default <ul> block
+ * layout added ~100px height at <=1280px, producing a uniform vertical
+ * pixel shift on all academic chapters. Inline rendering eliminates the
+ * extra block by construction. The data-companion attribute on each
+ * inline span preserves introspection.
+ */
+import type { CollectionEntry } from 'astro:content';
+import { getFreshness, freshnessLabel } from '../src/lib/freshness';
+import { academicPartHeading } from '../src/lib/academic-parts';
+import StatusBadge from './StatusBadge.astro';
+import CodeRef from './CodeRef.astro';
+
+interface Props {
+  data: CollectionEntry<'chapters'>['data'];
+}
+const { data } = Astro.props;
+
+// Widen for cross-schema field probing. The consumer's content.config.ts
+// resolves `data` to exactly one of the two schemas at build time; this
+// runtime probe handles either without crashing.
+const d = data as Record<string, unknown>;
+
+const hasToolsMeta =
+  typeof d.volatility === 'string' &&
+  d.last_verified instanceof Date &&
+  Array.isArray(d.tools_compared);
+
+const hasAcademicMeta =
+  typeof d.week === 'number' && typeof d.status === 'string';
+
+function formatDate(date: unknown): string {
+  return date instanceof Date ? date.toISOString().slice(0, 10) : '';
+}
+
+// Tools-profile freshness — only when all inputs are present + typed.
+const freshness =
+  hasToolsMeta && d.last_verified instanceof Date && typeof d.volatility === 'string'
+    ? getFreshness(d.last_verified, d.volatility as Parameters<typeof getFreshness>[1])
+    : null;
+
+const freshnessText = freshness
+  ? freshness.status === 'fresh'
+    ? 'Fresh'
+    : freshness.status === 'verify-soon'
+      ? 'Verify soon'
+      : 'Stale'
+  : null;
+
+// Display strings, profile-tagged for clarity in markup. Academic part
+// labels ("Part {roman} · {name}") come from the shared academic-parts
+// module — the single source of truth across the /chapters index, Sidebar,
+// and this header (#95). Unknown/custom academic parts fall back to the
+// title-cased name (no ordinal), consistent with the other two surfaces.
+const partLabel = (() => {
+  const p = d.part;
+  if (hasAcademicMeta && typeof p === 'string' && p.length > 0) {
+    return academicPartHeading(p);
+  }
+  if (typeof p === 'number') return `Part ${p}`;
+  if (typeof p === 'string' && p.length > 0) return `Part: ${p}`;
+  return null;
+})();
+const chapterNum =
+  typeof d.chapter === 'number' ? `Chapter ${d.chapter}` : null;
+const weekNum = typeof d.week === 'number' ? `Week ${d.week}` : null;
+const title = typeof d.title === 'string' ? d.title : '(untitled)';
+const description = typeof d.description === 'string' ? d.description : null;
+const toolsCompared = Array.isArray(d.tools_compared)
+  ? (d.tools_compared as string[])
+  : [];
+const lastVerified = d.last_verified instanceof Date ? d.last_verified : null;
+const updated = d.updated instanceof Date ? d.updated : null;
+const volatility = typeof d.volatility === 'string' ? d.volatility : null;
+
+// Academic companion artifacts. Notebook source path is transformed via
+// generic basename strip so any book whose render-notebooks output lands
+// under public/notebooks/ gets a correct deep link (v2.0 hardcoded a
+// post_transformers-specific prefix; v3.1.0 generalizes).
+//
+// v3.2.0: each companion renders as an inline <span class="chapter-companion">
+// inside .chapter-meta — no sibling <aside>, no <ul>, no "Companion artifacts:"
+// label. Zero added vertical height vs v2.0.
+const codePath = hasAcademicMeta && typeof d.code_path === 'string' ? d.code_path : null;
+const testsPath = hasAcademicMeta && typeof d.tests_path === 'string' ? d.tests_path : null;
+const notebookHtmlPath =
+  hasAcademicMeta && typeof d.notebook_path === 'string'
+    ? `/notebooks/${(d.notebook_path as string)
+        .replace(/^.*\//, '')
+        .replace(/\.ipynb$/, '')}.html`
+    : null;
+---
+<header class="chapter-header">
+  <div class="chapter-meta">
+    {partLabel && <span class="chapter-part">{partLabel}</span>}
+    {chapterNum && <span>{chapterNum}</span>}
+    {weekNum && <span class="chapter-week">{weekNum}</span>}
+    {hasAcademicMeta && typeof d.status === 'string' && (
+      <StatusBadge status={d.status as never} />
+    )}
+    {lastVerified && (
+      <span>
+        Last verified {formatDate(lastVerified)}
+        {freshness && freshnessText && (
+          <span
+            class="freshness-badge"
+            data-status={freshness.status}
+            aria-label={freshnessLabel(freshness)}
+            title={freshnessLabel(freshness)}
+          >{freshnessText}</span>
+        )}
+      </span>
+    )}
+    {updated && <span>Updated {formatDate(updated)}</span>}
+    {codePath && (
+      <span class="chapter-companion" data-companion="code">
+        <CodeRef path={codePath} />
+      </span>
+    )}
+    {testsPath && (
+      <span class="chapter-companion" data-companion="tests">
+        <CodeRef path={testsPath} />
+      </span>
+    )}
+    {notebookHtmlPath && (
+      <span class="chapter-companion" data-companion="notebook">
+        <a href={notebookHtmlPath}>Notebook</a>
+      </span>
+    )}
+  </div>
+  <h1>{title}</h1>
+  {description && <p class="chapter-description">{description}</p>}
+
+  {hasToolsMeta && volatility && (
+    <div class="chapter-badge-row">
+      <span class="chapter-badge-row-label">Volatility:</span>
+      <span class={`volatility-badge volatility-${volatility}`}>
+        {volatility}
+      </span>
+    </div>
+  )}
+  {hasToolsMeta && toolsCompared.length > 0 && (
+    <div class="chapter-badge-row">
+      <span class="chapter-badge-row-label">Tools compared:</span>
+      {toolsCompared.map((t) => <span class="tool-badge">{t}</span>)}
+    </div>
+  )}
+</header>

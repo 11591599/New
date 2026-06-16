@@ -1,0 +1,8 @@
+# changelog/tools/gemini-cli.yaml — Gemini CLI release timeline.
+#
+# Template placeholder: empty version list. Populate or delete as your
+# book's scope requires.
+
+tool: gemini-cli
+
+versions: []

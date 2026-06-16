@@ -1,0 +1,62 @@
+---
+/**
+ * CodeRef — inline reference to a specific file (and optional line range)
+ * in the book's GitHub repo (resolved per book — #109: defineBookConfig
+ * `githubRepo`, else auto-detected from package.json / git remote).
+ *
+ * Maps the LaTeX `\code{path:N}` and `\path{path}` idioms (which only
+ * styled monospace text) to a real hyperlink that lands the reader on
+ * the right line.
+ *
+ * Usage:
+ *   The discretization is implemented in
+ *   <CodeRef path="experiments/jax/week04/s4_hippo.py" line={42}>
+ *     <code>s4_hippo.py:42</code>
+ *   </CodeRef>.
+ *
+ *   Line range:
+ *   See <CodeRef path="experiments/jax/week04/s4_hippo.py" line={42} lineEnd={58}>
+ *     the ZOH discretization block
+ *   </CodeRef>.
+ *
+ *   Bare path (no line):
+ *   The full module lives at <CodeRef path="experiments/jax/week04/s4_hippo.py" />.
+ *
+ * The slot's content is rendered as the link text; if no slot content
+ * is given, a sensible default (the file basename plus line range) is
+ * synthesized.
+ */
+import { buildGithubUrl } from '../src/lib/repo-url';
+import bookConfig from 'virtual:book-scaffold/book-config';
+
+interface Props {
+  path: string;
+  line?: number;
+  lineEnd?: number;
+}
+
+const { path, line, lineEnd } = Astro.props;
+
+// #109: fail loud rather than link to the wrong repo. `githubRepo` is null
+// only when neither defineBookConfig({ githubRepo }) nor auto-detection
+// (package.json repository / git remote) resolved one.
+if (!bookConfig.githubRepo) {
+  throw new Error(
+    `<CodeRef path="${path}">: no GitHub repo resolved. Set githubRepo in ` +
+      `defineBookConfig(), or add a "repository" field to package.json (or an ` +
+      `origin git remote) so the scaffold can auto-detect owner/repo.`,
+  );
+}
+const url = buildGithubUrl(bookConfig.githubRepo, bookConfig.githubBranch, path, line, lineEnd);
+const hasSlot = await Astro.slots.has('default');
+const basename = path.split('/').pop() ?? path;
+const defaultText =
+  line === undefined
+    ? basename
+    : lineEnd === undefined
+      ? `${basename}:${line}`
+      : `${basename}:${line}-${lineEnd}`;
+---
+<a href={url} rel="external noopener" class="code-ref">
+  {hasSlot ? <slot /> : <code>{defaultText}</code>}
+</a>

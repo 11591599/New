@@ -1,0 +1,60 @@
+---
+/**
+ * StatusBadge — translates the internal 7-state taxonomy from
+ * docs/STATUS.md into a simplified 3-state public label.
+ *
+ * Public mapping (locked in plan Q4):
+ *   Published   = implemented | chapter_only | prose_only | reading_only
+ *   Draft       = code_only
+ *   Coming Soon = scaffolded  | planned
+ *
+ * Internal frontmatter retains the 7-state value for STATUS.md alignment;
+ * this component is the public-facing translator.
+ */
+import { assertEnumProp } from '../src/lib/assert-prop';
+
+const INTERNAL_STATUSES = [
+  'implemented',
+  'chapter_only',
+  'reading_only',
+  'prose_only',
+  'code_only',
+  'scaffolded',
+  'planned',
+] as const;
+type InternalStatus = (typeof INTERNAL_STATUSES)[number];
+
+type PublicStatus = 'published' | 'draft' | 'coming-soon';
+
+const PUBLIC_OF: Record<InternalStatus, PublicStatus> = {
+  implemented: 'published',
+  chapter_only: 'published',
+  reading_only: 'published',
+  prose_only: 'published',
+  code_only: 'draft',
+  scaffolded: 'coming-soon',
+  planned: 'coming-soon',
+};
+
+const PUBLIC_LABEL: Record<PublicStatus, string> = {
+  published: 'Published',
+  draft: 'Draft',
+  'coming-soon': 'Coming Soon',
+};
+
+interface Props {
+  status: InternalStatus;
+}
+
+// #109 sweep: fail loud on an unknown status instead of rendering an empty
+// badge label (PUBLIC_OF[undefined] -> undefined -> blank).
+const status = assertEnumProp(Astro.props.status, INTERNAL_STATUSES, {
+  component: 'StatusBadge',
+  prop: 'status',
+});
+const publicStatus = PUBLIC_OF[status];
+const label = PUBLIC_LABEL[publicStatus];
+---
+<span class="status-badge" data-status={publicStatus} title={`Internal: ${status}`}>
+  {label}
+</span>

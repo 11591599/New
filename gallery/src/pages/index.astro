@@ -1,0 +1,28 @@
+---
+import Gallery from '../layouts/Gallery.astro';
+
+// Sections grow per phase. Phase 1 seeds Provenance (the #82 coverage that
+// the old viewport-capped run.sh could never reach); v4.14.2 adds the
+// theme-change-hook demo (the engine's interaction+theme differentiator).
+const sections = [
+  { slug: 'provenance', label: 'Provenance' },
+  { slug: 'theme', label: 'Theme toggle + book:theme:change' },
+  { slug: 'callouts-tools', label: 'Callouts — tools family' },
+  { slug: 'callouts-academic', label: 'Callouts — academic family' },
+  { slug: 'callouts-pedagogy', label: 'Callouts — pedagogy family' },
+  { slug: 'utilities', label: 'Utilities' },
+];
+---
+
+<Gallery title="Components">
+  <p>
+    Living style guide for <code>@brandon_m_behring/book-scaffold-astro</code>.
+    Every component is rendered here in its meaningful states; this page set
+    doubles as the Playwright visual-regression fixture surface.
+  </p>
+  <ul class="gallery-index">
+    {sections.map((s) => (
+      <li><a href={`/${s.slug}/`}>{s.label}</a></li>
+    ))}
+  </ul>
+</Gallery>

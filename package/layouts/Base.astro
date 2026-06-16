@@ -1,0 +1,337 @@
+---
+/**
+ * Base.astro — the outermost HTML shell.
+ *
+ * Every page in the book extends this. Loads:
+ *   - Variable fonts (Roboto, Source Code Pro) self-hosted via @fontsource-variable
+ *   - Design tokens, baseline typography, Tufte layout
+ *   - FOUC-prevention script for dark mode (reads localStorage before paint)
+ *   - Meta tags for viewport, color-scheme, generator
+ *   - Optional left chapter-nav Sidebar (showSidebar prop; default true)
+ *
+ * Props:
+ *   title       — document title (required)
+ *   description — meta description (optional; used by search and social)
+ *   lang        — html lang attribute (default: en)
+ *   showSidebar — render the left chapter-navigation sidebar (default: true).
+ *                 Set false for the landing page or any full-bleed surface.
+ *                 Below 1024px the sidebar is auto-hidden via CSS regardless.
+ *
+ * Tools chrome (ToolFilter, VersionSelector): only mounted when
+ * BOOK_PROFILE !== 'academic'. Academic-profile books get no JS islands
+ * in the chrome row (search + theme toggle only).
+ *
+ * Usage:
+ *   ---
+ *   import Base from '../layouts/Base.astro';
+ *   ---
+ *   <Base title="Chapter 1" description="...">
+ *     <article class="prose">...</article>
+ *   </Base>
+ *
+ * Landmark ownership: Base emits the single `<main>` landmark for every
+ * page (both the sidebar and full-bleed branches below). Slotted content
+ * must NOT wrap itself in `<main>` — use `<article>` / `<section>` / `<div>`
+ * — or the page ends up with duplicate `<main>` landmarks (a11y, #91).
+ */
+import '@fontsource-variable/roboto';
+import '@fontsource-variable/source-code-pro';
+// KaTeX CSS is injected by bookScaffoldIntegration for academic profile
+// only (since v3.0 alpha.8) — tools/minimal profiles don't install katex
+// as a peer dep, so the import would fail at the consumer's build.
+import '../styles/tokens.css';
+import '../styles/typography.css';
+import '../styles/layout.css';
+import '../styles/callouts.css';
+import '../styles/chapter.css';
+import '../styles/tool-filter.css';
+import '../styles/convergence.css';
+import '../styles/print.css';
+// Use package-path imports for the .tsx islands so Vite resolves them
+// via the exports map (→ pre-compiled dist/components/*.mjs with proper
+// preact JSX). The raw .tsx files are also shipped so consumers can
+// import them directly, but relative imports from inside the package
+// must route through the exports map, not the raw source.
+import VersionSelector from '@brandon_m_behring/book-scaffold-astro/components/VersionSelector';
+import ToolFilter from '@brandon_m_behring/book-scaffold-astro/components/ToolFilter';
+import Sidebar from '../components/Sidebar.astro';
+// v4.6.0: SEO meta tags read book-level identity (title fallback,
+// description fallback, ogImage default, twitterHandle) from the
+// book-config virtual module (was landing-config in v4.5.1).
+import bookConfig from 'virtual:book-scaffold/book-config';
+
+const profile = import.meta.env.BOOK_PROFILE ?? 'minimal';
+const showToolsChrome = profile !== 'academic';
+
+interface Props {
+  title: string;
+  description?: string;
+  lang?: string;
+  showSidebar?: boolean;
+  /** v4.6.0: Open Graph image URL (relative to site root, or absolute). */
+  ogImage?: string;
+  /** v4.6.0: Open Graph type. Defaults to 'website'; Chapter.astro passes 'article'. */
+  ogType?: string;
+}
+
+const {
+  title,
+  description,
+  lang = 'en',
+  showSidebar = true,
+  ogImage,
+  ogType = 'website',
+} = Astro.props;
+
+// v4.6.0: canonical + og:url need Astro.site. defineBookConfig throws at
+// config-load if `site` is missing, so Astro.site is guaranteed populated
+// here. `new URL` resolves the relative pathname against it.
+const canonicalURL = new URL(Astro.url.pathname, Astro.site).toString();
+
+// Per D3: og:image emits only when an image is explicitly set — either via
+// per-page Astro.props.ogImage or book-level bookConfig.seo.ogImage. No
+// '/og-default.png' fallback to avoid broken-link meta tags on consumers
+// without an OG image authored.
+const resolvedOgImage = ogImage ?? bookConfig.seo?.ogImage ?? null;
+const absoluteOgImage = resolvedOgImage
+  ? new URL(resolvedOgImage, Astro.site).toString()
+  : null;
+const twitterHandle = bookConfig.seo?.twitterHandle ?? null;
+const ogSiteName = bookConfig.title ?? title;
+const ogDescription = description ?? bookConfig.description ?? '';
+const baseUrl = import.meta.env.BASE_URL ?? '/';
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href={`${baseUrl}favicon.svg`} />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="generator" content={Astro.generator} />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+
+    {/* v4.6.0: SEO meta-tag block (issue #76 Primary). canonical + og:* +
+        twitter:* on every page; article:* lives in Chapter.astro via the
+        Base `<slot name="head" />` (below). og:image + twitter:image emit
+        only when an image is explicitly set (per D3, avoids broken-link
+        OG tags). sitemap link points at @astrojs/sitemap's auto-emitted
+        index. */}
+    <link rel="canonical" href={canonicalURL} />
+    <link rel="sitemap" type="application/xml" href={`${baseUrl}sitemap-index.xml`} />
+    <meta property="og:title" content={title} />
+    {ogDescription && <meta property="og:description" content={ogDescription} />}
+    <meta property="og:url" content={canonicalURL} />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content={ogSiteName} />
+    {absoluteOgImage && <meta property="og:image" content={absoluteOgImage} />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    {ogDescription && <meta name="twitter:description" content={ogDescription} />}
+    {absoluteOgImage && <meta name="twitter:image" content={absoluteOgImage} />}
+    {twitterHandle && <meta name="twitter:site" content={twitterHandle} />}
+
+    {/* FOUC prevention — apply saved theme before any paint. */}
+    <script is:inline>
+      (function () {
+        try {
+          var saved = localStorage.getItem('theme');
+          if (saved === 'light' || saved === 'dark') {
+            document.documentElement.setAttribute('data-theme', saved);
+          }
+        } catch (e) { /* localStorage unavailable — fall back to prefers-color-scheme */ }
+      })();
+    </script>
+    <slot name="head" />
+  </head>
+  <body>
+    <div class="chrome-buttons">
+      {showToolsChrome && <ToolFilter client:idle />}
+      {showToolsChrome && <VersionSelector client:idle />}
+      <a
+        href={`${baseUrl}search/`}
+        class="chrome-button"
+        aria-label="Search the book"
+        title="Search"
+      >
+        <span aria-hidden="true">⌕</span>
+      </a>
+      <button
+        id="theme-toggle"
+        class="chrome-button theme-toggle"
+        type="button"
+        aria-label="Toggle dark mode"
+        title="Toggle dark mode"
+      >
+        <span class="theme-toggle-icon light-icon" aria-hidden="true">☀</span>
+        <span class="theme-toggle-icon dark-icon" aria-hidden="true">☾</span>
+      </button>
+    </div>
+    {showSidebar ? (
+      <div class="layout-with-sidebar">
+        <Sidebar />
+        <main class="layout-main"><slot /></main>
+      </div>
+    ) : (
+      <main><slot /></main>
+    )}
+    {/*
+      Theme-change hook (#103, v4.14.2). Whenever the EFFECTIVE theme changes,
+      emit `book:theme:change` on `window` with `detail.theme` ∈ {'light','dark'}.
+      CSS recolors via the `data-theme` attribute alone; canvas/JS islands can't,
+      so they subscribe to this event (and read the attribute / matchMedia on
+      mount for the initial value) to redraw. Contract documented in the package
+      CLAUDE.md. Event-only by design — a `useThemeColors` helper graduates later
+      with the demo kit.
+    */}
+    <script is:inline>
+      (function () {
+        var root = document.documentElement;
+        function effectiveTheme() {
+          var explicit = root.getAttribute('data-theme');
+          if (explicit === 'light' || explicit === 'dark') return explicit;
+          return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        function emitThemeChange() {
+          window.dispatchEvent(new CustomEvent('book:theme:change', { detail: { theme: effectiveTheme() } }));
+        }
+        var btn = document.getElementById('theme-toggle');
+        if (btn) {
+          btn.addEventListener('click', function () {
+            var current = root.getAttribute('data-theme');
+            // If no explicit theme, pick the opposite of prefers-color-scheme.
+            if (!current) {
+              current = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            }
+            var next = current === 'dark' ? 'light' : 'dark';
+            root.setAttribute('data-theme', next);
+            try { localStorage.setItem('theme', next); } catch (e) {}
+            emitThemeChange();
+          });
+        }
+        // A system-preference flip only changes the effective theme when no
+        // explicit theme is pinned — emit then so islands can redraw too.
+        try {
+          window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+            if (!root.getAttribute('data-theme')) emitThemeChange();
+          });
+        } catch (e) { /* older browsers: no media-query change events */ }
+      })();
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  /* Floating chrome buttons — fixed top-right corner.
+   * Search icon + theme toggle; more buttons can join this row later. */
+  .chrome-buttons {
+    position: fixed;
+    top: var(--space-3);
+    right: var(--space-3);
+    display: inline-flex;
+    gap: var(--space-2);
+    z-index: 10;
+  }
+  .chrome-button {
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-bg-subtle);
+    color: var(--color-text);
+    border: 1px solid var(--color-border);
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 1.1rem;
+    line-height: 1;
+    text-decoration: none;
+    transition: background 120ms ease, border-color 120ms ease;
+  }
+  .chrome-button:hover {
+    border-color: var(--color-link);
+    text-decoration: none;
+  }
+
+  /* Version selector dropdown */
+  .version-selector {
+    position: relative;
+    display: inline-block;
+  }
+  .version-selector-trigger {
+    font-family: var(--font-code);
+    font-weight: 600;
+    font-size: 0.9rem;
+    padding: 0 0.6em !important;
+  }
+  .version-selector-menu {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    right: 0;
+    min-width: 12rem;
+    margin: 0;
+    padding: var(--space-2);
+    list-style: none;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  }
+  .version-selector-menu li {
+    margin: 0;
+  }
+  .version-selector-menu a {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    text-decoration: none;
+    color: var(--color-text);
+    border-radius: var(--radius-sm);
+  }
+  .version-selector-menu a:hover {
+    background: var(--color-bg-subtle);
+  }
+  .version-selector-menu a.version-current {
+    color: var(--color-link);
+    font-weight: 500;
+  }
+  .version-selector-menu .version-label {
+    font-family: var(--font-body);
+    font-size: var(--text-sm);
+  }
+  .version-selector-menu .version-date {
+    font-family: var(--font-code);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+  .theme-toggle .theme-toggle-icon {
+    display: none;
+  }
+  /* Default (light): show moon (click to go dark) */
+  .theme-toggle .dark-icon {
+    display: inline;
+  }
+  /* Dark mode (explicit or system): show sun (click to go light) */
+  :root[data-theme="dark"] .theme-toggle .dark-icon,
+  :root:not([data-theme]) .theme-toggle .dark-icon {
+    display: inline;
+  }
+  :root[data-theme="dark"] .theme-toggle .light-icon {
+    display: inline;
+  }
+  :root[data-theme="dark"] .theme-toggle .dark-icon {
+    display: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .theme-toggle .light-icon {
+      display: inline;
+    }
+    :root:not([data-theme="light"]) .theme-toggle .dark-icon {
+      display: none;
+    }
+  }
+</style>

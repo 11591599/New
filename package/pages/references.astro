@@ -1,0 +1,211 @@
+---
+/**
+ * /references — the book's bibliography + cited-sources page.
+ *
+ * Auto-injected on every profile (integration route table). Reads two
+ * independent inputs, each via a defensive `import.meta.glob` (missing file →
+ * empty, never a crash — same pattern <XRef> uses for labels.json):
+ *
+ *   - src/data/references.json — BibTeX entries (academic), from build-bib.
+ *     Each entry's anchor matches its bibkey, so `<Cite key="…" />` links to
+ *     /references#<bibkey>.
+ *   - src/data/sources.json — sources/manifest.yaml entries (tools profile),
+ *     also from build-bib (v4.10.0, #85). Its presence is a profile-safe GATE
+ *     for the <SourceArchive> render: a falsy `&&` never instantiates the
+ *     component, so academic/minimal books (which have no `sources` content
+ *     collection) never call getCollection('sources').
+ */
+import Base from '../layouts/Base.astro';
+import SourceArchive from '../components/SourceArchive.astro';
+
+type CslAuthor = { family?: string; given?: string; literal?: string };
+type CslEntry = {
+  id: string;
+  type?: string;
+  author?: CslAuthor[];
+  issued?: { 'date-parts'?: number[][] };
+  title?: string;
+  'container-title'?: string;
+  publisher?: string;
+  volume?: string;
+  issue?: string;
+  page?: string;
+  URL?: string;
+  DOI?: string;
+  note?: string;
+};
+
+// --- Bibliography: BibTeX → references.json (academic profile). ---
+const refsModules = import.meta.glob<{ default: Record<string, CslEntry> }>(
+  '/src/data/references.json',
+  { eager: true },
+);
+const refsModule = refsModules['/src/data/references.json'];
+const map = (refsModule?.default ?? {}) as Record<string, CslEntry>;
+const entries = Object.values(map);
+
+// --- Cited sources: sources/manifest.yaml → sources.json (tools profile).
+// Presence-only gate; the actual render reads the live `sources` collection
+// via <SourceArchive>, which only runs when this gate is true (so it is never
+// reached on profiles without a `sources` collection). ---
+const srcModules = import.meta.glob<{ default: unknown[] }>(
+  '/src/data/sources.json',
+  { eager: true },
+);
+const sourcesData = (srcModules['/src/data/sources.json']?.default ?? []) as unknown[];
+const hasSources = Array.isArray(sourcesData) && sourcesData.length > 0;
+const hasBib = entries.length > 0;
+
+const surname = (a: CslAuthor): string =>
+  (a.family ?? a.literal ?? '').toLowerCase();
+
+const firstAuthor = (e: CslEntry): string =>
+  e.author && e.author.length > 0 ? surname(e.author[0]) : '~';
+
+const year = (e: CslEntry): number =>
+  e.issued?.['date-parts']?.[0]?.[0] ?? 0;
+
+entries.sort((a, b) => {
+  const sa = firstAuthor(a);
+  const sb = firstAuthor(b);
+  if (sa !== sb) return sa < sb ? -1 : 1;
+  return year(a) - year(b);
+});
+
+function formatAuthors(authors: CslAuthor[] | undefined): string {
+  if (!authors || authors.length === 0) return '(anon)';
+  const names = authors.map((a) => {
+    const family = a.family ?? a.literal ?? '';
+    const given = a.given ? `${a.given} ` : '';
+    return `${given}${family}`.trim();
+  });
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
+}
+
+// arXiv URL extraction from `note` field (existing .bib uses `note = {arXiv:2111.00396}`).
+function arxivUrl(note?: string): string | null {
+  if (!note) return null;
+  const m = note.match(/arXiv:\s*(\S+)/i);
+  return m ? `https://arxiv.org/abs/${m[1]}` : null;
+}
+
+const lede =
+  hasBib && hasSources
+    ? 'Every work cited in this book — the bibliography below, then the external sources grouped by tier.'
+    : hasBib
+      ? 'Every paper, book, and software citation in this book, sorted alphabetically by first-author surname. Click an entry’s anchor to share a deep link, or follow the arXiv / DOI / URL for the source.'
+      : hasSources
+        ? 'Every external source cited in this book, grouped by tier in descending authority.'
+        : 'This book has no references yet.';
+---
+<Base title="References" description="Bibliography and cited sources for this book.">
+  <article class="prose">
+    <header>
+      <h1>References</h1>
+      <p class="lede">{lede}</p>
+    </header>
+
+    {!hasBib && !hasSources && (
+      <p class="references-empty">
+        No references yet. Add a <code>bibliography.bib</code> (academic) or
+        populate <code>sources/manifest.yaml</code> (tools), then run
+        <code>npm run build:bib</code>.
+      </p>
+    )}
+
+    {hasBib && (
+      <section class="references-bibliography">
+        {hasSources && <h2>Bibliography</h2>}
+        <ol class="references-list">
+          {entries.map((e) => {
+            const y = year(e);
+            const arxiv = arxivUrl(e.note);
+            const primaryUrl = arxiv ?? e.URL ?? (e.DOI ? `https://doi.org/${e.DOI}` : null);
+            return (
+              <li id={e.id} class="reference-entry">
+                <span class="reference-key" aria-label="bibkey">[{e.id}]</span>
+                <span class="reference-text">
+                  {formatAuthors(e.author)}
+                  {y > 0 && <> ({y})</>}.
+                  {' '}
+                  <em>{e.title}</em>.
+                  {e['container-title'] && <> {e['container-title']}.</>}
+                  {e.publisher && !e['container-title'] && <> {e.publisher}.</>}
+                  {e.volume && <> Vol. {e.volume}{e.issue && <>, no. {e.issue}</>}.</>}
+                  {e.page && <> pp. {e.page}.</>}
+                  {primaryUrl && (
+                    <>
+                      {' '}
+                      <a href={primaryUrl} rel="external noopener">link</a>.
+                    </>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+    )}
+
+    {hasSources && (
+      <section class="references-sources">
+        <h2>Cited sources</h2>
+        <p class="references-sources-lede">
+          External sources cited inline via <code>&lt;Citation&gt;</code>, grouped
+          by tier in descending authority.
+        </p>
+        <SourceArchive />
+      </section>
+    )}
+  </article>
+</Base>
+
+<style>
+  .references-empty {
+    color: var(--color-text-muted);
+    font-style: italic;
+    padding: var(--space-3);
+    background: var(--color-bg-subtle);
+    border-radius: var(--radius-sm);
+    text-indent: 0;
+  }
+  .references-sources {
+    margin-top: var(--space-6);
+  }
+  .references-sources-lede {
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    text-indent: 0;
+  }
+  .references-list {
+    list-style: none;
+    padding: 0;
+    counter-reset: ref;
+  }
+  .reference-entry {
+    margin: var(--space-3) 0;
+    padding: var(--space-2) 0 var(--space-2) var(--space-4);
+    border-left: 2px solid transparent;
+    transition: border-color 200ms ease;
+  }
+  .reference-entry:target {
+    border-left-color: var(--callout-info);
+    background: var(--warm-blue-tint);
+  }
+  .reference-key {
+    display: inline-block;
+    font-family: var(--font-code);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    margin-right: var(--space-2);
+    vertical-align: baseline;
+  }
+  .reference-text {
+    line-height: var(--leading-normal);
+  }
+  .reference-text em {
+    font-style: italic;
+  }
+</style>

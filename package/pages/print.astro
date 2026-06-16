@@ -1,0 +1,47 @@
+---
+/**
+ * print.astro — concatenated book rendered as one long document, the
+ * input for pagedjs-cli.
+ *
+ * Walks the chapters collection in reading order, renders each chapter
+ * body, and wraps in a <section.chapter-print> so print.css can force
+ * page breaks between chapters.
+ *
+ * v3.3.0 (closes #2): renders chapters with the consumer's MDX-components
+ * map. Consumer creates src/mdx-components.{ts,js,mjs} that default-exports
+ * a defineMdxComponents({...}) call; this route imports the map via the
+ * virtual:book-scaffold/mdx-components module exposed by the toolkit's
+ * Vite plugin. If the consumer has no mdx-components file, the virtual
+ * module exports {} so the import is harmless.
+ *
+ * Build pipeline:
+ *   npm run build            → Astro emits dist/print/index.html
+ *   npm run pdf              → pagedjs-cli fetches dist/print/ via preview
+ *                              server, runs Paged.js in headless Chrome,
+ *                              outputs dist-pdf/book.pdf
+ */
+import Base from '../layouts/Base.astro';
+import { render } from 'astro:content';
+import { getAllChapters } from '../src/lib/chapters';
+import ChapterHeader from '../components/ChapterHeader.astro';
+import mdxComponents from 'virtual:book-scaffold/mdx-components';
+
+const chapters = await getAllChapters();
+const rendered = await Promise.all(
+  chapters.map(async (entry) => {
+    const { Content } = await render(entry);
+    return { entry, Content };
+  })
+);
+---
+
+<Base title="Book (print edition)" description="Full book rendered as a single paginated document for PDF export.">
+  <div class="prose print-edition">
+    {rendered.map(({ entry, Content }) => (
+      <section class="chapter-print">
+        <ChapterHeader data={entry.data} />
+        <Content components={mdxComponents} />
+      </section>
+    ))}
+  </div>
+</Base>

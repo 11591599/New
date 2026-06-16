@@ -1,0 +1,19 @@
+# changelog/tools/claude-code.yaml — Claude Code release timeline.
+#
+# Template placeholder: empty version list. Add entries as the tool ships
+# features relevant to your book's pattern registry.
+
+tool: claude-code
+
+versions: []
+
+# Example (uncomment and adapt):
+#
+# versions:
+#   - version: "2.5"
+#     date: 2025-11-10
+#     changes:
+#       - pattern: my-pattern       # references changelog/patterns.yaml by id
+#         kind: added               # one of: added, removed, changed, deprecated
+#         note: "Short description of what shipped."
+#         source_key: my-source     # optional; references sources/manifest.yaml

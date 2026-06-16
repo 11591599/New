@@ -1,0 +1,120 @@
+---
+/**
+ * /index — minimal default landing page (v4.5.0; landing-config source
+ * refactored in v4.5.1 from env vars to virtual module).
+ *
+ * Auto-injected by bookScaffoldIntegration when routes.landing === true
+ * (default for every profile). Consumers with their own src/pages/index.astro
+ * override automatically — file-system routes win over injectRoute, no extra
+ * config needed.
+ *
+ * Reads book identity + portfolio + enabled-routes from the
+ * `virtual:book-scaffold/book-config` virtual module exposed by
+ * makeBookConfigVitePlugin (renamed from makeLandingConfigVitePlugin in
+ * v4.6.0 since Base.astro now also imports the module on every page).
+ * v4.5.0 used
+ * import.meta.env.BOOK_* env vars; that pattern was vulnerable to silent
+ * override by consumer .env files (caught during DML deploy when a stale
+ * `BOOK_TITLE=web` in web/.env overrode defineBookConfig({title})). The
+ * virtual module isolates landing config from any env-based override.
+ *
+ * Renders:
+ *   - h1 with book title (fallback: 'book-scaffold-astro')
+ *   - lead paragraph with description (omitted if not set)
+ *   - "Read" list of links to enabled scaffold routes (filtered to only
+ *     routes the integration actually injected; respects routes.<x>: false)
+ *   - portfolio backlink in the footer (omitted if portfolio: false)
+ *
+ * Override paths:
+ *   - Disable entirely: defineBookConfig({ routes: { landing: false } })
+ *   - Compose differently: create src/pages/index.astro in your consumer
+ *     repo (file wins; this page never renders)
+ *   - Change portfolio target: defineBookConfig({ portfolio: { url, label } })
+ *     or defineBookConfig({ portfolio: false })
+ */
+import Base from '../layouts/Base.astro';
+import bookConfig from 'virtual:book-scaffold/book-config';
+
+const title = bookConfig.title ?? 'book-scaffold-astro';
+const description = bookConfig.description;
+const portfolio = bookConfig.portfolio;
+const enabledRoutes = bookConfig.enabledRoutes;
+
+// Map from internal route name → display label + URL. Only routes that
+// produce a single landing-list entry are listed here (frontmatter is a
+// slug pattern; chaptersSlug is dynamic; landing IS this page).
+const ROUTE_LABELS: Record<string, { label: string; href: string }> = {
+  chapters:    { label: 'Chapters',     href: '/chapters/' },
+  search:      { label: 'Search',       href: '/search/' },
+  references:  { label: 'References',   href: '/references/' },
+  print:       { label: 'Print view',   href: '/print/' },
+  convergence: { label: 'Convergence',  href: '/convergence/' },
+  tips:        { label: 'Tips',         href: '/tips/' },
+  exercises:   { label: 'Exercises',    href: '/exercises/' },
+};
+
+const visibleRoutes = enabledRoutes
+  .filter((name) => name in ROUTE_LABELS)
+  .map((name) => ROUTE_LABELS[name]!);
+---
+
+<Base title={title} description={description ?? undefined}>
+  <article class="prose landing">
+    <h1>{title}</h1>
+    {description && <p class="lead">{description}</p>}
+
+    {visibleRoutes.length > 0 && (
+      <>
+        <h2 class="read-heading">Read</h2>
+        <ul class="route-list">
+          {visibleRoutes.map((r) => (
+            <li><a href={r.href}>{r.label}</a></li>
+          ))}
+        </ul>
+      </>
+    )}
+
+    {portfolio && portfolio !== false && (
+      <p class="portfolio-footer">
+        <small>
+          Part of <a href={portfolio.url}>{portfolio.label}</a>
+        </small>
+      </p>
+    )}
+  </article>
+</Base>
+
+<style>
+  .landing {
+    max-width: 60ch;
+    margin: 2rem auto;
+  }
+  .lead {
+    font-size: 1.1rem;
+    line-height: 1.5;
+    margin: 1.25rem 0 2.5rem 0;
+  }
+  .read-heading {
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-text-muted, #555);
+    margin-top: 2.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .route-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .route-list li {
+    padding: 0.4rem 0;
+    font-family: var(--font-sans, sans-serif);
+    font-size: 1rem;
+  }
+  .portfolio-footer {
+    margin-top: 3rem;
+    color: var(--color-text-muted, #555);
+    font-family: var(--font-sans, sans-serif);
+  }
+</style>

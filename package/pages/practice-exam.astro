@@ -1,0 +1,135 @@
+---
+/**
+ * Auto-injected /practice-exam route (v4.17.0 static bank, Tier 3 #112;
+ * v4.21.0 interactive runner, #112-UI).
+ *
+ * Reads the `questions` content collection (src/content/questions/**), groups
+ * questions by exam domain, and renders each one's stem (MDX body) + payload
+ * (MCQ options as radio inputs | free-response model answer) with the answer
+ * behind a collapsible <details> (Bjork desirable-difficulties: the answer
+ * stays hidden until the reader reveals it).
+ *
+ * v4.21.0: the ExamRunner island (client:idle) mounts above the bank — a
+ * controller over these server-rendered cards (stems can't serialize into
+ * island props), sampling a form client-side with the pure engine
+ * (sampleExam), hiding the rest, scoring checked radios on submit (scoreExam),
+ * and rendering a per-domain readout with weak-domain anchors. The static bank
+ * IS the no-JS fallback: without the island, cards render with radios as a
+ * manual self-check and <details> reveals.
+ *
+ * Twin-gate (mirrors convergence.astro #86): a book may set
+ * routes.practiceExam: true without a src/content/questions/ directory — then
+ * the `questions` collection is never registered and getCollection('questions')
+ * would throw. Presence-probe the directory with import.meta.glob and render an
+ * honest empty-state when absent; never touch the collection in that case.
+ *
+ * Fail-loud: every question's `domain` is validated against the consumer's
+ * examDomains registry (assertKnownDomain) — an unregistered domain throws at
+ * build rather than silently bucketing into a phantom domain.
+ *
+ * `cloze` questions are schema-accepted but render-deferred (reserved type):
+ * they're counted and noted, not rendered, until their renderer ships.
+ */
+import Base from '../layouts/Base.astro';
+import { render } from 'astro:content';
+import bookConfig from 'virtual:book-scaffold/book-config';
+import QuestionCard from '../components/QuestionCard.astro';
+// Pre-compiled island via the exports map — consumers must not compile raw
+// .tsx out of node_modules (same as Base.astro's ToolFilter import).
+import ExamRunner from '@brandon_m_behring/book-scaffold-astro/components/ExamRunner';
+import '../styles/exam-runner.css';
+import { getAllQuestions, groupByDomain } from '../src/lib/questions';
+import { assertKnownDomain } from '../src/lib/exam-domains';
+import { buildExamManifest } from '../src/lib/exam-manifest';
+
+// Presence-gate: only touch the collection when the directory holds files.
+const questionModules = import.meta.glob('/src/content/questions/**/*.{md,mdx}', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+const hasQuestions = Object.keys(questionModules).length > 0;
+
+const entries = hasQuestions ? await getAllQuestions() : [];
+
+// Fail-loud: every question's domain must be in the examDomains registry.
+for (const entry of entries) {
+  assertKnownDomain(bookConfig.examDomains, entry.data.domain, { id: entry.data.id });
+}
+
+// Render each question's stem (MDX body) at build. cloze is reserved → no render.
+const rendered = await Promise.all(
+  entries.map(async (entry) => ({
+    data: entry.data,
+    reserved: entry.data.type === 'cloze',
+    Content: entry.data.type === 'cloze' ? null : (await render(entry)).Content,
+  })),
+);
+
+const byDomain = groupByDomain(rendered);
+// Display domains in the consumer's declared order; skip domains with no questions.
+const domainOrder = (bookConfig.examDomains ?? []).filter((d) => byDomain.has(d));
+const total = rendered.length;
+const reservedCount = rendered.filter((r) => r.reserved).length;
+
+// The island's pool: scoreable MCQs only (ids/domains/options — no stems).
+const manifest = buildExamManifest(entries);
+---
+<Base
+  title="Practice question bank"
+  description="All practice questions in this book, grouped by exam domain, with a scored practice-exam mode and answers behind a reveal."
+>
+  <article class="prose practice-exam" data-exam-root>
+    <h1>Practice question bank</h1>
+
+    {!hasQuestions && (
+      <p class="practice-empty">
+        No questions found under <code>src/content/questions/</code>. Add question MDX files
+        (frontmatter <code>id</code>/<code>type</code>/<code>domain</code> + an MDX stem),
+        declare your <code>examDomains</code> in <code>defineBookConfig</code>, and keep
+        <code>routes: {'{'} practiceExam: true {'}'}</code>.
+      </p>
+    )}
+
+    {hasQuestions && total === 0 && (
+      <p class="practice-empty">No questions defined yet.</p>
+    )}
+
+    {total > 0 && (
+      <p class="practice-summary">
+        {total} question{total === 1 ? '' : 's'} across {domainOrder.length} domain{domainOrder.length === 1 ? '' : 's'}.
+        {reservedCount > 0 && ` (${reservedCount} cloze ${reservedCount === 1 ? 'question' : 'questions'} reserved — rendering deferred.)`}
+      </p>
+    )}
+
+    {total > 0 && (
+      <Fragment>
+        {/* Without JS the island's Start button would render dead — hide the
+            controls; the static bank below is the fallback. */}
+        <noscript><style is:inline>.exam-runner { display: none; }</style></noscript>
+        <ExamRunner client:idle mode="practice" manifest={manifest} />
+      </Fragment>
+    )}
+
+    {domainOrder.map((domain) => (
+      <section class="practice-domain" id={`domain-${domain}`}>
+        <h2 class="practice-domain-title">{domain}</h2>
+        {byDomain.get(domain)!.map((q) => (
+          <QuestionCard data={q.data} Content={q.Content} reserved={q.reserved} />
+        ))}
+      </section>
+    ))}
+  </article>
+
+  <style>
+    .practice-exam { max-width: 48rem; }
+    .practice-summary { color: var(--color-text-muted, #6b7280); font-size: 0.95rem; }
+    .practice-empty { color: var(--color-text-muted, #6b7280); }
+    .practice-domain { margin-block-start: 2rem; }
+    .practice-domain-title {
+      text-transform: capitalize;
+      border-block-end: 2px solid var(--color-border, #e5e7eb);
+      padding-block-end: 0.25rem;
+    }
+  </style>
+</Base>
